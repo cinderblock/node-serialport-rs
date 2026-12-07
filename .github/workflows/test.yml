@@ -344,6 +344,8 @@ jobs:
       - name: Report coverage
         shell: bash
         run: |
+          # report finds the profile data where show-env pointed the build
+          source <(cargo llvm-cov show-env --sh)
           mkdir -p coverage
           cargo llvm-cov report --ignore-filename-regex '[/\]examples[/\]' --lcov --output-path coverage/rust.lcov
           cargo llvm-cov report --ignore-filename-regex '[/\]examples[/\]' --summary-only | tee coverage/summary.txt
