@@ -280,3 +280,76 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts --package-lock=false "@types/node@$NODE_MAJOR"
           npm run check:types
+
+  coverage:
+    needs: node
+    if: '!inputs.prebuilt'
+    name: Coverage ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-26.04, target: x86_64-unknown-linux-gnu}
+          - {runner: macos-latest, target: aarch64-apple-darwin}
+          - {runner: windows-latest, target: x86_64-pc-windows-msvc}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ needs.node.outputs.latest }}
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          components: llvm-tools
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-llvm-cov
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coverage-${{ matrix.target }}
+          cache-bin: false
+      - run: npm ci --ignore-scripts
+      - name: Install virtual null-modem pairs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/install-com0com.ps1 -Port COM10 -Peer COM11
+          ./scripts/install-com0com.ps1 -Port COM12 -Peer COM13
+          "SERIALPORT_TEST_PORT=COM10" >> $env:GITHUB_ENV
+          "SERIALPORT_TEST_PEER=COM11" >> $env:GITHUB_ENV
+          "SERIALPORT_LOOPBACK_PORT=COM12" >> $env:GITHUB_ENV
+          "SERIALPORT_LOOPBACK_PEER=COM13" >> $env:GITHUB_ENV
+      - name: Test with an instrumented addon
+        # show-env makes every cargo build below instrument its code (-C instrument-coverage), so
+        # the addon Node loads writes profile data as the JavaScript tests drive it, alongside
+        # cargo's own tests.
+        shell: bash
+        run: |
+          source <(cargo llvm-cov show-env --sh)
+          cargo llvm-cov clean --workspace
+          npm run build:debug
+          cargo test --workspace --all-targets --locked
+          npm run build:tests
+          if [ "$RUNNER_OS" = Windows ]; then
+            node --enable-source-maps --test test/build.test.js test/bytes.test.js test/compatibility.test.js test/exports.test.js test/lifecycle.test.js test/mock.test.js test/native.test.js test/parsers.test.js test/release.test.js test/windows-serial.test.js test/loopback.test.js
+          else
+            cargo build --locked --example pty
+            npm test
+          fi
+      - name: Report coverage
+        shell: bash
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov report --ignore-filename-regex '[/\]examples[/\]' --lcov --output-path coverage/rust.lcov
+          cargo llvm-cov report --ignore-filename-regex '[/\]examples[/\]' --summary-only | tee coverage/summary.txt
+          { echo '### Rust coverage, ${{ matrix.target }}'; echo '```'; cat coverage/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.target }}
+          path: coverage/
+          if-no-files-found: error
