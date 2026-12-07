@@ -240,6 +240,15 @@ jobs:
       - name: Test Unix transport
         if: runner.os != 'Windows'
         run: npm test
+      - name: Install a virtual null-modem pair
+        # com0com joins COM10 and COM11 like a cable, so the real-port test in
+        # test/windows-serial.test.ts runs instead of skipping.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/install-com0com.ps1 -Port COM10 -Peer COM11
+          "SERIALPORT_TEST_PORT=COM10" >> $env:GITHUB_ENV
+          "SERIALPORT_TEST_PEER=COM11" >> $env:GITHUB_ENV
       - name: Test portable API on Windows
         if: runner.os == 'Windows'
         run: |
