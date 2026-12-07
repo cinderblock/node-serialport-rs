@@ -135,7 +135,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           npm run build:tests
-          node --enable-source-maps --test test/build.test.js test/bytes.test.js test/compatibility.test.js test/exports.test.js test/lifecycle.test.js test/mock.test.js test/native.test.js test/parsers.test.js test/release.test.js test/windows-serial.test.js
+          node --enable-source-maps --test test/build.test.js test/bytes.test.js test/compatibility.test.js test/exports.test.js test/lifecycle.test.js test/mock.test.js test/native.test.js test/parsers.test.js test/release.test.js test/windows-serial.test.js test/loopback.test.js
 
   build:
     needs: node
@@ -242,18 +242,22 @@ jobs:
         run: npm test
       - name: Install a virtual null-modem pair
         # com0com joins COM10 and COM11 like a cable, so the real-port test in
-        # test/windows-serial.test.ts runs instead of skipping.
+        # test/windows-serial.test.ts runs instead of skipping. test/loopback.test.ts gets its own
+        # pair, COM12 and COM13, because test files run in parallel.
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           ./scripts/install-com0com.ps1 -Port COM10 -Peer COM11
+          ./scripts/install-com0com.ps1 -Port COM12 -Peer COM13
           "SERIALPORT_TEST_PORT=COM10" >> $env:GITHUB_ENV
           "SERIALPORT_TEST_PEER=COM11" >> $env:GITHUB_ENV
+          "SERIALPORT_LOOPBACK_PORT=COM12" >> $env:GITHUB_ENV
+          "SERIALPORT_LOOPBACK_PEER=COM13" >> $env:GITHUB_ENV
       - name: Test portable API on Windows
         if: runner.os == 'Windows'
         run: |
           npm run build:tests
-          node --enable-source-maps --test test/build.test.js test/bytes.test.js test/compatibility.test.js test/exports.test.js test/lifecycle.test.js test/mock.test.js test/native.test.js test/parsers.test.js test/release.test.js test/windows-serial.test.js
+          node --enable-source-maps --test test/build.test.js test/bytes.test.js test/compatibility.test.js test/exports.test.js test/lifecycle.test.js test/mock.test.js test/native.test.js test/parsers.test.js test/release.test.js test/windows-serial.test.js test/loopback.test.js
       - name: Check Rust on stable
         if: matrix.node == needs.node.outputs.latest
         run: |

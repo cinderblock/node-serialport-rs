@@ -16,6 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(slave);
     println!("{path}");
     io::stdout().flush()?;
+    if std::env::args().nth(1).as_deref() == Some("echo") {
+        return echo(master);
+    }
     for line in io::stdin().lock().lines() {
         let line = line?;
         let (op, value) = line.split_once(' ').unwrap_or((&line, ""));
@@ -70,6 +73,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         io::stdout().flush()?;
     }
     Ok(())
+}
+
+/// Loops everything written to the pseudo-terminal back to it, like a TX-RX jumper, until stdin
+/// closes. Bytes that don't fit are dropped, as a full UART receive buffer drops them: tests
+/// don't always read back what they write, and a blocking echo would stall their drains.
+#[cfg(unix)]
+fn echo(mut master: SerialStream) -> Result<(), Box<dyn std::error::Error>> {
+    std::thread::spawn(|| {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        std::process::exit(0);
+    });
+    let mut buffer = [0; 4096];
+    loop {
+        match master.read(&mut buffer) {
+            Ok(count) if count > 0 => match master.write(&buffer[..count]) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error.into()),
+            },
+            // Nothing to read, or no client has the port open (EIO on Linux, EOF on macOS).
+            Ok(_) => std::thread::sleep(Duration::from_millis(1)),
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock
+                    || error.raw_os_error() == Some(nix::libc::EIO) =>
+            {
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 #[cfg(not(unix))]
